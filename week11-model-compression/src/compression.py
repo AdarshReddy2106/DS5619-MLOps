@@ -44,8 +44,7 @@ def model_size_bytes(weights, dtype_bytes):
     stored using `dtype_bytes` bytes each (4 for FP32, 2 for FP16, 1 for
     INT8 — this week's "bits per parameter" framing, applied literally).
     """
-    # TODO: implement
-    raise NotImplementedError
+    return len(weights) * dtype_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +64,15 @@ def prune_weights(weights, sparsity):
       3. Return a copy of `weights` with those indices set to 0.0 (don't
          mutate the input list).
     """
-    # TODO: implement
-    raise NotImplementedError
+    n_prune = int(sparsity * len(weights))
+    if n_prune <= 0:
+        return list(weights)
+    if n_prune >= len(weights):
+        return [0.0] * len(weights)
+
+    sorted_indices = sorted(range(len(weights)), key=lambda i: abs(weights[i]))
+    pruned_indices = set(sorted_indices[:n_prune])
+    return [0.0 if i in pruned_indices else w for i, w in enumerate(weights)]
 
 
 # ---------------------------------------------------------------------------
@@ -86,8 +92,8 @@ def sparse_coo_size_bytes(weights, value_bytes=4, index_bytes=4):
     while enough weights are zero to pay for the extra index on every
     survivor.
     """
-    # TODO: implement
-    raise NotImplementedError
+    n_nonzero = sum(1 for w in weights if w != 0.0)
+    return n_nonzero * (value_bytes + index_bytes)
 
 
 # ---------------------------------------------------------------------------
@@ -114,8 +120,21 @@ def quantize_int8(weights):
 
     (dequantize_int8, given above, reverses this: w_approx = q * scale.)
     """
-    # TODO: implement
-    raise NotImplementedError
+    if not weights:
+        return [], 1.0
+
+    max_abs = max(abs(w) for w in weights)
+    if max_abs == 0.0:
+        return [0] * len(weights), 1.0
+
+    scale = max_abs / 127.0
+    quantized_weights = []
+    for w in weights:
+        q = int(round(w / scale))
+        q_clamped = max(-127, min(127, q))
+        quantized_weights.append(q_clamped)
+
+    return quantized_weights, scale
 
 
 # ---------------------------------------------------------------------------
@@ -140,5 +159,30 @@ def benchmark_model(label, weights, eval_examples, dtype_bytes, n_latency_reps=5
     time.perf_counter() before/after each pass), sum the per-pass times,
     divide by n_latency_reps, and convert seconds -> milliseconds.
     """
-    # TODO: implement
-    raise NotImplementedError
+    size_bytes = model_size_bytes(weights, dtype_bytes)
+
+    if not eval_examples:
+        accuracy = 0.0
+    else:
+        correct = sum(1 for ex in eval_examples if predict(weights, ex["features"]) == ex["label"])
+        accuracy = round(correct / len(eval_examples), 4)
+
+    if n_latency_reps > 0 and eval_examples:
+        total_time_seconds = 0.0
+        for _ in range(n_latency_reps):
+            t0 = time.perf_counter()
+            for ex in eval_examples:
+                predict(weights, ex["features"])
+            t1 = time.perf_counter()
+            total_time_seconds += (t1 - t0)
+        avg_pass_seconds = total_time_seconds / n_latency_reps
+        latency_ms_per_pass = round(avg_pass_seconds * 1000.0, 4)
+    else:
+        latency_ms_per_pass = 0.0
+
+    return {
+        "label": label,
+        "size_bytes": size_bytes,
+        "accuracy": accuracy,
+        "latency_ms_per_pass": latency_ms_per_pass,
+    }
