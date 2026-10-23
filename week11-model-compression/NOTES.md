@@ -2,7 +2,8 @@
 
 **Student ID used with `generate_for_student.py`:**
 <!-- paste the --student-id value you used -->
-
+student_id: 102301018
+seed: 699739476
 
 ## pruned_dense_fp32 vs. pruned_sparse_coo
 
